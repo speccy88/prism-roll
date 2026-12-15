@@ -31,8 +31,7 @@ let current,clock31=0,fx=null,fallbackCanvas,scale=1,centerY,board,texture,marke
 const renderer=new THREE.WebGPURenderer({antialias:true,alpha:true}),scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-400,400,300,-300,.1,3000)
 renderer.setClearColor(0,0);renderer.setPixelRatio(Math.min(2,devicePixelRatio));stage.prepend(renderer.domElement)
 camera.position.z=1200
-const ball=new THREE.Mesh(new THREE.SphereGeometry(11,36,24),new THREE.MeshStandardMaterial({color:0xe2f7ff,roughness:.21,metalness:.36}))
-const hoop=new THREE.Mesh(new THREE.TorusGeometry(10.97,.49,8,56),new THREE.MeshBasicMaterial({color:0x93faff}));ball.add(hoop);hoop.rotation.y=1.1
+import {gyro as ball,roll,paint as paintGyro,face} from './gyro.js'
 const shadow=new THREE.Mesh(new THREE.CircleGeometry(12,32),new THREE.MeshBasicMaterial({color:0x04091a,transparent:true,opacity:.66}));shadow.scale.y=.48
 const light=new THREE.DirectionalLight(0xffffff,3.7);light.position.set(-4,7,5)
 scene.add(ball,shadow,new THREE.HemisphereLight(0xcfffff,0x373186,1.9),light)
@@ -180,7 +179,7 @@ function resize(){
  camera.left=-w/(2*scale);camera.right=-camera.left;camera.top=centerY/scale;camera.bottom=camera.top-h/scale;camera.updateProjectionMatrix()
  if(fx){let d=Math.min(devicePixelRatio,2);fallbackCanvas.width=w*d;fallbackCanvas.height=h*d;fallbackCanvas.style.width=w+'px';fallbackCanvas.style.height=h+'px';fx.setTransform(d,0,0,d,0,0)}else renderer.setSize(w,h)
 }
-function respawn(){returnTime=0;pos.copy(checkpoint);panX=Math.sign(pos.x-current.cx)*Math.max(0,(current.w-innerWidth/scale)/2);panY=0;vel.set(0,0);fall=0;clock31=0;ball.quaternion.identity()}
+function respawn(){returnTime=0;pos.copy(checkpoint);panX=Math.sign(pos.x-current.cx)*Math.max(0,(current.w-innerWidth/scale)/2);panY=0;vel.set(0,0);fall=0;clock31=0;roll.quaternion.identity()}
 // Screen-space orbital departure, shared by all renderers.
 const dust=document.createElement('canvas'),pen=dust.getContext('2d')
 dust.style.cssText='pointer-events:none;z-index:1;display:none';stage.append(dust)
@@ -242,9 +241,11 @@ let panX=0,panY=0;function draw(){
  panX+=(Math.max(-rangeX,Math.min(rangeX,pos.x-l.cx))-panX)*.16
  panY+=(Math.max(-rangeY,Math.min(rangeY,pos.y-l.cy))-panY)*.16
  const path=drawOrbit(),x=pos.x+(path?.x??0)/scale,y=pos.y+(path?.y??0)/scale,sz=path?.size??1
+ paintGyro(anim,mode,vel,fall,braking||keys.has(' '),reduceMotion.matches,themes[levelIdx].color)
+ const diameter=sz*28
  if(!fx){
  camera.position.x=panX;camera.position.y=-panY;
- ball.position.set(x-l.cx,l.cy-y+10,17);ball.scale.setScalar(sz);shadow.visible=!fall;shadow.position.set(x-l.cx,l.cy-y,1)
+ ball.position.set(x-l.cx,l.cy-y+10,17);ball.scale.set(diameter,diameter,1);shadow.visible=!fall;shadow.position.set(x-l.cx,l.cy-y,1)
  flowLights();markers.forEach(m=>m.scale.set(pulse,.52*pulse,1));renderer.render(scene,camera);return
  }
  fx.clearRect(0,0,innerWidth,innerHeight);fx.save();fx.translate(innerWidth/2,centerY);fx.scale(scale,scale);fx.translate(-l.cx-panX,-l.cy-panY)
@@ -252,12 +253,12 @@ let panX=0,panY=0;function draw(){
  fx.drawImage(board.userData.surface,l.cx-l.w/2,l.cy-l.h/2,l.w,l.h)
  flowLights();for(const g of l.goals){fx.beginPath();fx.ellipse(...g,17*pulse,8*pulse,0,0,7);fx.strokeStyle=themes[levelIdx].color;fx.lineWidth=2;fx.stroke()}
  if(!fall){fx.fillStyle='#08062188';fx.beginPath();fx.ellipse(x,y,12,6,0,0,7);fx.fill()}
- const g=fx.createRadialGradient(x-4*sz,y-10-4*sz,0,x,y-10,12*sz);g.addColorStop(0,'white');g.addColorStop(.42,'#c9eeff');g.addColorStop(.84,'#455879');g.addColorStop(1,'#14132f');fx.fillStyle=g;fx.beginPath();fx.arc(x,y-10,11*sz,0,7);fx.fill();fx.strokeStyle='#ffffffaa';fx.lineWidth=sz;fx.stroke();fx.restore()
+ fx.drawImage(face,x-diameter/2,y-10-diameter/2,diameter,diameter);fx.restore()
 }
 function step(dt){
  if(mode!=='playing')return
  returnTime=Math.max(0,returnTime-dt)
- if(fall){fall+=dt;ball.rotateY(dt*10);if(fall>=flight.duration){if(lives<=0){gameOver('Plus de vies');return}respawn();returnTime=.32;tone(330,.24,.019)}return}
+ if(fall){fall+=dt;roll.rotateY(dt*10);if(fall>=flight.duration){if(lives<=0){gameOver('Plus de vies');return}respawn();returnTime=.32;tone(330,.24,.019)}return}
  remaining-=dt;if(remaining<=0){remaining=0;updateHUD();gameOver('Temps écoulé');return}
  clock31+=dt;if(clock31<1/31)return;clock31-=1/31
  const down=(...ks)=>ks.some(k=>keys.has(k))?1:0
@@ -272,7 +273,7 @@ function step(dt){
  vel.x+=.27*(down('arrowright','d')-down('arrowleft','a','q')+joy.x)
  vel.y+=.15*(down('arrowdown','s')-down('arrowup','w','z')+joy.y)
  if(braking||keys.has(' '))vel.multiplyScalar(.78)
- pos.add(vel);ball.rotateOnWorldAxis(new THREE.Vector3(vel.y,vel.x,0).normalize(),vel.length()/11)
+ pos.add(vel);roll.rotateOnWorldAxis(new THREE.Vector3(vel.y,vel.x,0).normalize(),vel.length()/11)
  vel.x=Math.trunc(vel.x/1.01*100)/100;vel.y=Math.trunc(vel.y/1.01*100)/100
 }
 
@@ -281,9 +282,10 @@ function updateHUD(){$('level').textContent=String(levelIdx+1).padStart(2,'0')+'
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');toastTime=1.5}
 function ensureAudio(){if(muted)return;try{if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume()}catch{}}
 function tone(freq,dur=.09,vol=.035,type='sine',delay=0){if(!audioCtx||muted||audioCtx.state!=='running')return;const now=audioCtx.currentTime+delay,o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,now);g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(vol,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+dur);o.connect(g).connect(audioCtx.destination);o.start(now);o.stop(now+dur+.02)}
-function showPanel(title,body,primary,action,secondary=null,secondAction=null){$('overlay').classList.remove('hide');$('panel').innerHTML='<span class="eyebrow">'+themes[levelIdx].title.toUpperCase()+'</span><h2>'+title+'</h2><p>'+body+'</p><button class="primary" id="primaryAction">'+primary+'</button>'+(secondary?'<button class="secondary" id="secondaryAction">'+secondary+'</button>':'');$('primaryAction').onclick=action;if(secondary)$('secondaryAction').onclick=secondAction;setControls(false)}
+const preview='<canvas aria-hidden="true" id="gyroPreview" width="192" height="192" style="position:static;width:clamp(70px,12vh,110px);height:auto;display:block;flex:none"></canvas>'
+function showPanel(title,body,primary,action,secondary=null,secondAction=null){$('overlay').classList.remove('hide');$('panel').innerHTML='<span class="eyebrow">'+themes[levelIdx].title.toUpperCase()+'</span>'+(mode==='paused'?'':'<div style="display:flex;justify-content:center">'+preview+'</div>')+'<h2>'+title+'</h2><p>'+body+'</p><button class="primary" id="primaryAction">'+primary+'</button>'+(secondary?'<button class="secondary" id="secondaryAction">'+secondary+'</button>':'');$('primaryAction').onclick=action;if(secondary)$('secondaryAction').onclick=secondAction;setControls(false)}
 function setControls(active){$('joy').classList.toggle('hide',!active);$('brake').classList.toggle('hide',!active);soundtrack();if(!active){keys.clear();resetJoy();braking=false}}
-function menu(){mode='menu';score=0;lives=5;buildLevel(selected);$('overlay').classList.remove('hide');$('panel').innerHTML='<span class="eyebrow">PARCOURS DE BILLE EN 3D</span><h1>PRISM<br>ROLL</h1><p>Rejoins le portail. Les chevrons indiquent la direction et les anneaux montrent l’attraction ou la répulsion.</p><div class="levels">'+themes.map((t,i)=>'<button class="level '+(i===selected?'active':'')+'" data-l="'+i+'" '+' '+' aria-label="'+t.title+'">'+String(i+1).padStart(2,'0')+'</button>').join('')+'</div><p style="margin:5px 0 15px;font-size:12px;color:#a0b7cd">'+themes[selected].title+'</p><button class="primary" id="play">Jouer</button><div class="credit"><a target="_blank" rel="noopener" href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600018&Search=Search">Floating Cities · Kevin MacLeod</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></div>';$('play').onclick=()=>{score=0;start(selected)};document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{selected=Number(b.dataset.l);menu()});setControls(false);resize()}
+function menu(){mode='menu';score=0;lives=5;buildLevel(selected);$('overlay').classList.remove('hide');$('panel').innerHTML='<span class="eyebrow">PARCOURS DE BILLE EN 3D</span><div style="display:flex;align-items:center;justify-content:center;gap:12px">'+preview+'<h1>PRISM<br>ROLL</h1></div><p>Rejoins le portail. Les chevrons indiquent la direction et les anneaux montrent l’attraction ou la répulsion.</p><div class="levels">'+themes.map((t,i)=>'<button class="level '+(i===selected?'active':'')+'" data-l="'+i+'" '+' '+' aria-label="'+t.title+'">'+String(i+1).padStart(2,'0')+'</button>').join('')+'</div><p style="margin:5px 0 15px;font-size:12px;color:#a0b7cd">'+themes[selected].title+'</p><button class="primary" id="play">Jouer</button><div class="credit"><a target="_blank" rel="noopener" href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600018&Search=Search">Floating Cities · Kevin MacLeod</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></div>';$('play').onclick=()=>{score=0;start(selected)};document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{selected=Number(b.dataset.l);menu()});setControls(false);resize()}
 function start(i){selected=i;ensureAudio();mode='playing';lives=5;buildLevel(i);$('overlay').classList.add('hide');setControls(true);toast(themes[i].title);resize()}
 function pause(){if(mode==='playing'){mode='paused';showPanel('Pause','Le chronomètre est arrêté.','Reprendre',resume,'Menu principal',menu)}else if(mode==='paused')resume()}
 function resume(){mode='playing';$('overlay').classList.add('hide');setControls(true);ensureAudio()}
