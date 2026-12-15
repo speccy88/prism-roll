@@ -36,24 +36,71 @@ const hoop=new THREE.Mesh(new THREE.TorusGeometry(10.97,.49,8,56),new THREE.Mesh
 const shadow=new THREE.Mesh(new THREE.CircleGeometry(12,32),new THREE.MeshBasicMaterial({color:0x04091a,transparent:true,opacity:.66}));shadow.scale.y=.48
 const light=new THREE.DirectionalLight(0xffffff,3.7);light.position.set(-4,7,5)
 scene.add(ball,shadow,new THREE.HemisphereLight(0xcfffff,0x373186,1.9),light)
+// Bake the deck finish in track coordinates once, shared by Canvas and GPU.
+function panels(ctx,t,color,index){
+ const [a,b,,c]=t.poly
+ if(t.poly.length!==4)return
+ const u=[b[0]-a[0],b[1]-a[1]],v=[c[0]-a[0],c[1]-a[1]]
+ const nx=Math.max(1,Math.round(Math.abs(u[0])/32)),ny=Math.max(1,Math.round(Math.abs(v[0])/32))
+ ctx.save();ctx.clip(t.region);ctx.transform(u[0]/nx,u[1]/nx,v[0]/ny,v[1]/ny,...a)
+ const bevel=new Path2D('M.085 .023 H.915 L.977 .085 V.915 L.915 .977 H.085 L.023 .915 V.085 Z')
+ const lip=new Path2D('M.024 .9 V.085 L.085 .024 H.915')
+ const shine=ctx.createLinearGradient(0,0,1,1)
+ shine.addColorStop(0,'#d4faff32');shine.addColorStop(.38,'#99d8ff0a');shine.addColorStop(.4,'#060a2414');shine.addColorStop(1,'#02051b59')
+ for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+ ctx.save();ctx.translate(i,j)
+ const seed=(index*17+i*7+j*13)%11
+ ctx.fillStyle=seed%2?'#07162c29':'#cbffff0a';ctx.fill(bevel)
+ ctx.fillStyle=shine;ctx.fill(bevel)
+ ctx.lineWidth=.032;ctx.strokeStyle='#030a1eaa';ctx.stroke(bevel)
+ ctx.lineWidth=.018;ctx.strokeStyle='#c2f8ff57';ctx.stroke(lip)
+ ctx.fillStyle='#04192caa';ctx.fillRect(.12,.12,.055,.055);ctx.fillRect(.825,.825,.055,.055)
+ if(seed<3&&!t.b&&!t.s&&!t.p){
+ ctx.fillStyle='#010e24ac';ctx.fillRect(.27,.83,.46,.075)
+ ctx.fillStyle=color+'a0';ctx.fillRect(.29,.845,.26,.037);ctx.fillRect(.59,.845,.07,.037)
+ }
+ ctx.restore()
+ }
+ ctx.restore()
+}
+function rails(ctx,l,color,d){
+ ctx.save()
+ function strip(w,c,blur=0){
+ ctx.strokeStyle=c;ctx.lineWidth=w;ctx.shadowColor=color;ctx.shadowBlur=blur*d;ctx.stroke(l.track)
+ }
+ strip(6.6,'#03091fd9',15)
+ strip(4.6,color,10)
+ strip(3.2,color,4)
+ strip(1.52,'#f3ffff',1.5)
+ ctx.clip(l.track,'evenodd')
+ ctx.shadowBlur=0;ctx.globalCompositeOperation='screen'
+ for(const [w,a] of [[37,'0a'],[25,'10'],[16,'1c'],[10,'2f']])strip(w,color+a)
+ ctx.globalCompositeOperation='source-over';ctx.setLineDash([12,3,2,3,36,37]);strip(10.6,color+'44')
+ ctx.restore()
+}
+
 function paint(l,color){
  const c=document.createElement('canvas'),d=Math.min(2.5,3000/l.w),ctx=c.getContext('2d')
  c.width=Math.ceil(l.w*d);c.height=Math.ceil(l.h*d);ctx.scale(d,d);ctx.translate(l.w/2-l.cx,l.h/2-l.cy)
  ctx.lineJoin='round';ctx.save();ctx.clip(l.track,'evenodd')
  const grad=ctx.createLinearGradient(0,l.cy-l.h/2,0,l.cy+l.h/2)
- grad.addColorStop(0,themeCSS(new THREE.Color(color).multiplyScalar(.32)));grad.addColorStop(1,themeCSS(new THREE.Color(color).multiplyScalar(.09)))
+ grad.addColorStop(0,themeCSS(new THREE.Color(color).multiplyScalar(.17)));grad.addColorStop(1,themeCSS(new THREE.Color(color).multiplyScalar(.055)))
  ctx.fillStyle=grad;ctx.fillRect(l.cx-l.w/2,l.cy-l.h/2,l.w,l.h)
- for(const t of l.tiles){
+ let panelIndex=0;for(const t of l.tiles){
+ panels(ctx,t,color,panelIndex++)
  const pts=t.poly,x=pts.reduce((n,p)=>n+p[0],0)/pts.length,y=pts.reduce((n,p)=>n+p[1],0)/pts.length
  ctx.strokeStyle='#07132980';ctx.lineWidth=1;ctx.stroke(t.region)
  if(!(t.s||t.b||t.p))continue
- ctx.save();ctx.clip(t.region);ctx.fillStyle=t.s?'#09152a50':t.b?'#ed6ac333':'#ffba4744';ctx.fill(t.region)
+ ctx.save();ctx.clip(t.region);ctx.fillStyle=t.s?'#07132985':t.b?'#ed6ac333':'#ffba4744';ctx.fill(t.region)
  ctx.translate(x,y);ctx.scale(1,.58);ctx.strokeStyle=t.b?'#ffd3f2':t.p?'#ffe495':'#d0ffffbb';ctx.lineWidth=2.2
  if(t.b){for(let r of [9,19,29]){ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke()}ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText(t.b>0?'+':'−',0,5)}
  else{ctx.rotate(t.s?(t.s==='R'?1.05:2.09):Math.atan2(t.p[1]*1.8,t.p[0]));for(let a of [-10,0,10]){ctx.beginPath();ctx.moveTo(a-4,-12);ctx.lineTo(a+3,0);ctx.lineTo(a-4,12);ctx.stroke()}}
  ctx.restore()
  }
- ctx.restore();ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.shadowColor=color;ctx.shadowBlur=7*d;ctx.stroke(l.track);ctx.shadowBlur=0
+ const gloss=ctx.createLinearGradient(l.cx-l.w*.38,l.cy-l.h*.18,l.cx+l.w*.38,l.cy+l.h*.18)
+ for(const [k,a] of [[0,'00'],[.15,'09'],[.23,'27'],[.27,'0a'],[.29,'19'],[.39,'00'],[.64,'00'],[.78,'1c'],[.94,'00']])gloss.addColorStop(k,'#bce9ff'+a)
+ ctx.fillStyle=gloss;ctx.fillRect(l.cx-l.w/2,l.cy-l.h/2,l.w,l.h)
+ ctx.restore();rails(ctx,l,color,d)
  ctx.strokeStyle='#ffffffaa';ctx.lineWidth=1.6;ctx.beginPath();ctx.ellipse(...l.start,17,9,0,0,7);ctx.stroke()
  for(let [x,y] of l.goals){const beam=ctx.createLinearGradient(x,y-64,x,y);beam.addColorStop(0,color+'00');beam.addColorStop(1,color+'aa');ctx.fillStyle=beam;ctx.fillRect(x-19,y-64,38,64);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(x,y,22,11,0,0,7);ctx.stroke()}
  return c
@@ -152,7 +199,7 @@ let panX=0,panY=0;function draw(){
  markers.forEach(m=>m.scale.set(pulse,.52*pulse,1));renderer.render(scene,camera);return
  }
  fx.clearRect(0,0,innerWidth,innerHeight);fx.save();fx.translate(innerWidth/2,centerY);fx.scale(scale,scale);fx.translate(-l.cx-panX,-l.cy-panY)
- fx.save();fx.fillStyle='#1b274a';fx.strokeStyle='#8c84ff';fx.translate(0,13);fx.stroke(l.track);for(let j=0;j<13;j++){fx.fill(l.track,'evenodd');fx.translate(0,-1)}fx.restore()
+ fx.save();fx.fillStyle='#1b274a';fx.strokeStyle=themes[levelIdx].color+'ad';fx.translate(0,13);fx.stroke(l.track);for(let j=0;j<13;j++){fx.fill(l.track,'evenodd');fx.translate(0,-1)}fx.restore()
  fx.drawImage(board.userData.surface,l.cx-l.w/2,l.cy-l.h/2,l.w,l.h)
  for(const g of l.goals){fx.beginPath();fx.ellipse(...g,17*pulse,8*pulse,0,0,7);fx.strokeStyle=themes[levelIdx].color;fx.lineWidth=2;fx.stroke()}
  if(!fall){fx.fillStyle='#08062188';fx.beginPath();fx.ellipse(x,y,12,6,0,0,7);fx.fill()}
