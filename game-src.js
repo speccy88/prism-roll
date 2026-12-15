@@ -294,7 +294,27 @@ function gameOver(reason){mode='over';showPanel('Parcours interrompu',reason+' �
 function win(){if(mode!=='playing')return;mode='win';score+=Math.floor(remaining)+lives*10;updateHUD();tone(440,.3,.07,'triangle');tone(660,.35,.06,'triangle',.12);tone(880,.5,.055,'triangle',.24);maxUnlocked=Math.max(maxUnlocked,Math.min(themes.length-1,levelIdx+1));try{localStorage.setItem('prism-unlocked',maxUnlocked)}catch{};if(levelIdx===themes.length-1)showPanel('Tous les parcours terminés',score+' points · '+lives+' vie'+(lives===1?'':'s')+' restante'+(lives===1?'':'s')+'.','Rejouer',()=>{score=0;start(0)},'Menu principal',menu);else showPanel('Parcours réussi',score+' points · '+Math.ceil(remaining)+' s restantes.','Parcours suivant',()=>start(levelIdx+1),'Menu principal',menu)}
 const controlKeys=new Set(['arrowright','arrowleft','arrowup','arrowdown','w','a','s','d','z','q',' ','escape']);window.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(controlKeys.has(k))e.preventDefault();if(k==='escape'){if(!e.repeat)pause();return}keys.add(k);ensureAudio()},{passive:false});window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{keys.clear();resetJoy();braking=false;if(mode==='playing')pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='playing')pause()});
 let pointer=null;function resetJoy(){pointer=null;joy.set(0,0);$('knob').style.transform='translate(0,0)'}function joyMove(e){const rect=$('joy').getBoundingClientRect(),x=e.clientX-rect.left-rect.width/2,y=e.clientY-rect.top-rect.height/2;const r=rect.width*.31;joy.set(x/r,y/r);if(joy.length()>1)joy.normalize();$('knob').style.transform='translate('+joy.x*r+'px,'+joy.y*r+'px)'}$('joy').addEventListener('pointerdown',e=>{e.preventDefault();if(pointer!==null)return;pointer=e.pointerId;$('joy').setPointerCapture(pointer);joyMove(e);ensureAudio()});$('joy').addEventListener('pointermove',e=>{if(e.pointerId===pointer)joyMove(e)});for(const ev of ['pointerup','pointercancel','lostpointercapture'])$('joy').addEventListener(ev,e=>{if(e.pointerId===pointer)resetJoy()});$('brake').addEventListener('pointerdown',e=>{e.preventDefault();$('brake').setPointerCapture(e.pointerId);braking=true});for(const ev of ['pointerup','pointercancel','lostpointercapture'])$('brake').addEventListener(ev,()=>braking=false);
-document.addEventListener('contextmenu',e=>e.preventDefault());$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'×':'♫';$('mute').setAttribute('aria-label',muted?'Activer le son':'Couper le son');if(!muted)ensureAudio();soundtrack()};$('pause').onclick=pause;
+// Preserve pointer events for steering and simultaneous braking.
+for(const type of ['selectstart','dragstart','contextmenu','dblclick']){
+ document.addEventListener(type,e=>e.preventDefault(),{capture:true,passive:false})
+}
+document.addEventListener('selectionchange',()=>{
+ const s=window.getSelection()
+ if(s&&!s.isCollapsed)s.removeAllRanges()
+})
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')e.preventDefault()
+},true)
+// A native double click fires two clicks before dblclick. Ignore its second activation.
+let lastButton=null,lastPress=-Infinity
+document.addEventListener('click',e=>{
+ const button=e.target.closest('button,a')
+ if(!button||e.detail===0)return
+ const repeat=button===lastButton&&(e.detail>1||e.timeStamp-lastPress<300)
+ lastButton=button;lastPress=e.timeStamp
+ if(repeat){e.preventDefault();e.stopImmediatePropagation()}
+},true)
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'×':'♫';$('mute').setAttribute('aria-label',muted?'Activer le son':'Couper le son');if(!muted)ensureAudio();soundtrack()};$('pause').onclick=pause;
 
 function frame(ms){
  const dt=Math.min(.25,(ms-last)/1000||.016);last=ms;if(mode!=='paused')anim+=dt;acc+=dt
