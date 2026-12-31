@@ -1,0 +1,20 @@
+{
+  "name": "Prism Roll",
+  "short_name": "Prism Roll",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#080819",
+  "background_color": "#080819",
+  "icons": [
+    {
+      "src": "./prism-roll-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./prism-roll-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
